@@ -53,8 +53,8 @@ var createAPIKeyCmd = &cobra.Command{ //nolint:gochecknoglobals
 	Long: `Create an API key for the project given by --project, and print it as JSON or YAML.
 
 A key with the "full" scope (the default) can call every API operation. A key with the
-"frontend" scope can call only what Ampersand's UI components need, so it is the one to put
-in a web page.
+"frontend" scope can call only what Ampersand's UI components need. For UI components in
+production, Ampersand recommends JWT authentication instead of any API key.
 
 The key is a secret: save it as soon as it is printed.`,
 	Example: `  amp create:api-key ci-deploys --project my-project
