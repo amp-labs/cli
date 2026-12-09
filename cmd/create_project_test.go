@@ -41,7 +41,7 @@ func TestCreateProjectCommandUsesCurrentOrganizationAndDefaultAppName(t *testing
 	client := &fakeProjectClient{
 		organization: &request.Organization{Id: testOrgId},
 	}
-	cmd := newCreateProjectCmd(func(_ string) projectClient {
+	cmd := newCreateProjectCmd(func() projectClient {
 		return client
 	})
 	cmd.SetArgs([]string{testProjectName})
@@ -67,7 +67,7 @@ func TestCreateProjectCommandUsesAppNameFlag(t *testing.T) {
 	client := &fakeProjectClient{
 		organization: &request.Organization{Id: testOrgId},
 	}
-	cmd := newCreateProjectCmd(func(_ string) projectClient {
+	cmd := newCreateProjectCmd(func() projectClient {
 		return client
 	})
 	cmd.SetArgs([]string{testProjectName, "--app-name", "Skills Onboarding CLI"})
