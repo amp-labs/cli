@@ -284,6 +284,27 @@ func (c *APIClient) CreateProviderApp(ctx context.Context, params *CreateProvide
 	return &providerApp, nil
 }
 
+// UpdateProviderApp changes the fields of a provider app in the client's project that params names.
+func (c *APIClient) UpdateProviderApp(
+	ctx context.Context, providerAppId string, params *UpdateProviderAppParams,
+) (*ProviderApp, error) {
+	patchURL := fmt.Sprintf("%s/projects/%s/provider-apps/%s", c.Root, c.ProjectId, providerAppId)
+
+	auth, err := c.getAuthHeader(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var providerApp ProviderApp
+
+	_, err = c.Client.Patch(ctx, patchURL, params, &providerApp, auth) //nolint:bodyclose
+	if err != nil {
+		return nil, err
+	}
+
+	return &providerApp, nil
+}
+
 func (c *APIClient) ListProjects(ctx context.Context) ([]*Project, error) {
 	listURL := c.Root + "/projects"
 
