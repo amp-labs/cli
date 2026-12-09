@@ -94,14 +94,36 @@ func newCreateProviderAppCmd(
 		clientId          string
 		scopes            []string
 		clientSecretStdin bool
+		filePath          string
 	)
 
 	cmd := &cobra.Command{
-		Use:   "create:provider-app <provider>",
+		Use:   "create:provider-app [<provider>]",
 		Short: "Create a provider app",
-		Long: "Create an OAuth provider app in an Ampersand project. " +
-			"The client secret is requested in a masked prompt unless --client-secret-stdin is set.",
-		Args: cobra.ExactArgs(1),
+		Long: `Create an OAuth provider app in an Ampersand project, from flags or from a file.
+
+With flags, give the provider as the argument, and the client ID and scopes with --client-id
+and --scope.
+
+With --file, a YAML or JSON file holds the provider app:
+
+  provider: salesforce
+  clientId: <client ID>
+  clientSecretEnv: SALESFORCE_CLIENT_SECRET   # or clientSecret: <client secret>
+  scopes: [api, refresh_token]
+  externalRef: acme-salesforce               # optional
+  metadata:                                  # optional, sent to the API as given
+    providerParams: {}
+    authQueryParams: {}
+
+clientSecretEnv names an environment variable that holds the client secret, so that the file
+can be kept in version control.
+
+When neither the file nor an environment variable gives the client secret, it is read from a
+masked prompt, or from stdin with --client-secret-stdin.`,
+		Example: `  amp create:provider-app salesforce --client-id <id> --scope api --scope refresh_token -p my-project
+  amp create:provider-app --file salesforce-app.yaml -p my-project`,
+		Args: cobra.MaximumNArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			projectId := getProjectId()
 			apiKey := flags.GetAPIKey()
@@ -110,15 +132,20 @@ func newCreateProviderAppCmd(
 				logger.Fatal("Debug logging is not available when submitting a client secret")
 			}
 
-			var (
-				clientSecret string
-				err          error
-			)
+			params, err := providerAppParams(args, filePath, clientId, scopes, os.LookupEnv)
+			if err != nil {
+				logger.FatalErr("Unable to read the provider app", err)
+			}
 
-			if clientSecretStdin {
-				clientSecret, err = readClientSecret(cmd.InOrStdin())
-			} else {
-				clientSecret, err = promptClientSecret()
+			switch {
+			case params.ClientSecret != "" && clientSecretStdin:
+				logger.Fatal("The file already gives the client secret, so --client-secret-stdin cannot be used")
+			case params.ClientSecret != "":
+				// The file or its clientSecretEnv variable gave the secret.
+			case clientSecretStdin:
+				params.ClientSecret, err = readClientSecret(cmd.InOrStdin())
+			default:
+				params.ClientSecret, err = promptClientSecret()
 			}
 
 			if err != nil {
@@ -127,12 +154,7 @@ func newCreateProviderAppCmd(
 
 			client := newClient(projectId, apiKey)
 
-			providerApp, err := client.CreateProviderApp(cmd.Context(), &request.CreateProviderAppParams{
-				Provider:     args[0],
-				ClientId:     clientId,
-				ClientSecret: clientSecret,
-				Scopes:       scopes,
-			})
+			providerApp, err := client.CreateProviderApp(cmd.Context(), params)
 			if err != nil {
 				if errors.Is(err, clerk.ErrNoSessions) {
 					logger.Fatal("Authenticated session has expired, please log in using amp login")
@@ -149,11 +171,8 @@ func newCreateProviderAppCmd(
 	cmd.Flags().StringArrayVar(&scopes, "scope", nil, "OAuth scope to register (repeat for multiple scopes)")
 	cmd.Flags().BoolVar(&clientSecretStdin, "client-secret-stdin", false,
 		"Read the OAuth client secret from stdin instead of prompting")
-
-	err := cmd.MarkFlagRequired("client-id")
-	if err != nil {
-		logger.FatalErr("unable to require client-id flag", err)
-	}
+	cmd.Flags().StringVar(&filePath, "file", "",
+		"Read the provider app from this YAML or JSON file, instead of the provider argument and flags")
 
 	return cmd
 }
