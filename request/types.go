@@ -98,6 +98,23 @@ type Project struct {
 	OrgId      string    `json:"orgId"`
 }
 
+// ApiKey is a project's API key, as the API returns it. Key is the secret itself.
+type ApiKey struct {
+	Key        string    `json:"key"`
+	Label      string    `json:"label"`
+	ProjectId  string    `json:"projectId"`
+	Active     bool      `json:"active"`
+	Scopes     []string  `json:"scopes"`
+	CreateTime time.Time `json:"createTime"`
+	UpdateTime time.Time `json:"updateTime"`
+}
+
+// CreateApiKeyParams is the request body of POST /projects/{projectIdOrName}/api-keys.
+type CreateApiKeyParams struct {
+	Label  string   `json:"label"`
+	Scopes []string `json:"scopes,omitempty"`
+}
+
 type Destination struct {
 	Id         string           `json:"id"`
 	ProjectId  string           `json:"projectId"`
