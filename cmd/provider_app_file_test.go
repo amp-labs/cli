@@ -188,7 +188,7 @@ func TestCreateProviderAppCommandReadsAFileAndTheSecretFromStdin(t *testing.T) {
 		return testProject
 	})
 	cmd.SetIn(strings.NewReader(testClientSecret + "\n"))
-	cmd.SetArgs([]string{"--file", path, "--client-secret-stdin"})
+	cmd.SetArgs([]string{testFileFlag, path, testSecretStdinFlag})
 
 	err := cmd.Execute()
 	if err != nil {

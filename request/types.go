@@ -70,6 +70,13 @@ type ProviderAppMetadata struct {
 	ProviderParams  map[string]string   `json:"providerParams,omitempty"`
 }
 
+// UpdateProviderAppParams is the request body of PATCH /projects/{projectIdOrName}/provider-apps/{id}.
+// The API changes only the fields that UpdateMask names, taking their values from ProviderApp.
+type UpdateProviderAppParams struct {
+	UpdateMask  []string       `json:"updateMask"`
+	ProviderApp map[string]any `json:"providerApp"`
+}
+
 type Config struct {
 	Id             string    `json:"id"`
 	RevisionId     string    `json:"revisionId"`

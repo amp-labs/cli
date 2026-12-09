@@ -91,3 +91,51 @@ func createProviderAppParamsEqual(left CreateProviderAppParams, right CreateProv
 		left.ClientSecret == right.ClientSecret &&
 		slices.Equal(left.Scopes, right.Scopes)
 }
+
+func TestUpdateProviderAppPatchesTheApp(t *testing.T) {
+	t.Parallel()
+
+	const (
+		appId  = "app-to-update"
+		scopes = "scopes"
+	)
+
+	var (
+		gotMethod, gotPath string
+		gotBody            UpdateProviderAppParams
+	)
+
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
+		gotMethod, gotPath = req.Method, req.URL.Path
+
+		err := json.NewDecoder(req.Body).Decode(&gotBody)
+		if err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"id": "` + appId + `", "provider": "asana", "scopes": ["projects:read"]}`))
+	}))
+	defer server.Close()
+
+	providerApp, err := newProviderAppTestAPIClient(server).UpdateProviderApp(t.Context(), appId,
+		&UpdateProviderAppParams{
+			UpdateMask:  []string{scopes},
+			ProviderApp: map[string]any{scopes: []string{"projects:read"}},
+		})
+	if err != nil {
+		t.Fatalf("update provider app: %v", err)
+	}
+
+	if gotMethod != http.MethodPatch || gotPath != "/v1/projects/skills-onboarding-cli-dev/provider-apps/"+appId {
+		t.Errorf("request = %s %s, want PATCH of the provider app", gotMethod, gotPath)
+	}
+
+	if !slices.Equal(gotBody.UpdateMask, []string{scopes}) || gotBody.ProviderApp[scopes] == nil {
+		t.Errorf("request body = %#v, want updateMask [scopes] and the scopes", gotBody)
+	}
+
+	if providerApp.Id != appId {
+		t.Errorf("provider app = %#v, want the API's response", providerApp)
+	}
+}
