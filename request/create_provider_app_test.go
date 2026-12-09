@@ -55,13 +55,15 @@ func TestCreateProviderApp(t *testing.T) {
 
 		writer.Header().Set("Content-Type", "application/json")
 
-		err = json.NewEncoder(writer).Encode(ProviderApp{
-			Id:         "provider-app-id",
-			Provider:   params.Provider,
-			ClientId:   params.ClientId,
-			Scopes:     params.Scopes,
-			ProjectId:  "project-id",
-			CreateTime: time.Date(2026, time.August, 18, 12, 0, 0, 0, time.UTC),
+		// A map, not a ProviderApp: the API never returns the client secret, and gosec flags
+		// marshaling a struct that has a secret field.
+		err = json.NewEncoder(writer).Encode(map[string]any{
+			"id":         "provider-app-id",
+			"provider":   params.Provider,
+			"clientId":   params.ClientId,
+			"scopes":     params.Scopes,
+			"projectId":  "project-id",
+			"createTime": time.Date(2026, time.August, 18, 12, 0, 0, 0, time.UTC),
 		})
 		if err != nil {
 			t.Errorf("encode response: %v", err)

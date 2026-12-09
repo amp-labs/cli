@@ -9,7 +9,12 @@ import (
 	"github.com/amp-labs/cli/request"
 )
 
-const testClientSecret = "test-client-secret"
+const (
+	testClientSecret         = "test-client-secret"
+	testProviderAppProvider  = "asana"
+	testProviderAppClientId  = "test-client-id"
+	testProviderAppReadScope = "projects:read"
+)
 
 type fakeProviderAppClient struct {
 	createdWith *request.CreateProviderAppParams
@@ -45,9 +50,9 @@ func TestCreateProviderAppCommandReadsClientSecretFromStdin(t *testing.T) {
 	})
 	cmd.SetIn(strings.NewReader(testClientSecret + "\n"))
 	cmd.SetArgs([]string{
-		"asana",
-		"--client-id", "test-client-id",
-		"--scope", "projects:read",
+		testProviderAppProvider,
+		"--client-id", testProviderAppClientId,
+		"--scope", testProviderAppReadScope,
 		"--scope", "projects:write",
 		"--client-secret-stdin",
 	})
@@ -58,10 +63,10 @@ func TestCreateProviderAppCommandReadsClientSecretFromStdin(t *testing.T) {
 	}
 
 	want := request.CreateProviderAppParams{
-		Provider:     "asana",
-		ClientId:     "test-client-id",
+		Provider:     testProviderAppProvider,
+		ClientId:     testProviderAppClientId,
 		ClientSecret: testClientSecret,
-		Scopes:       []string{"projects:read", "projects:write"},
+		Scopes:       []string{testProviderAppReadScope, "projects:write"},
 	}
 	if client.createdWith == nil || !providerAppParamsEqual(client.createdWith, &want) {
 		t.Fatalf("create provider app params = %#v, want %#v", client.createdWith, want)
@@ -82,13 +87,13 @@ func TestProviderAppCreatedMessageOmitsCredentials(t *testing.T) {
 
 	message := providerAppCreatedMessage(&request.ProviderApp{
 		Id:           "provider-app-id",
-		Provider:     "asana",
-		ClientId:     "test-client-id",
+		Provider:     testProviderAppProvider,
+		ClientId:     testProviderAppClientId,
 		ClientSecret: testClientSecret,
-		Scopes:       []string{"projects:read"},
+		Scopes:       []string{testProviderAppReadScope},
 	})
 
-	if strings.Contains(message, "test-client-id") || strings.Contains(message, testClientSecret) {
+	if strings.Contains(message, testProviderAppClientId) || strings.Contains(message, testClientSecret) {
 		t.Fatalf("message contains credentials: %q", message)
 	}
 }
