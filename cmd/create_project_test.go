@@ -7,6 +7,11 @@ import (
 	"github.com/amp-labs/cli/request"
 )
 
+const (
+	testOrgId       = "org-id"
+	testProjectName = "skills-onboarding-cli-dev"
+)
+
 type fakeProjectClient struct {
 	organization *request.Organization
 	createdWith  *request.CreateProjectParams
@@ -34,12 +39,12 @@ func TestCreateProjectCommandUsesCurrentOrganizationAndDefaultAppName(t *testing
 	t.Parallel()
 
 	client := &fakeProjectClient{
-		organization: &request.Organization{Id: "org-id"},
+		organization: &request.Organization{Id: testOrgId},
 	}
 	cmd := newCreateProjectCmd(func(_ string) projectClient {
 		return client
 	})
-	cmd.SetArgs([]string{"skills-onboarding-cli-dev"})
+	cmd.SetArgs([]string{testProjectName})
 
 	err := cmd.Execute()
 	if err != nil {
@@ -47,9 +52,9 @@ func TestCreateProjectCommandUsesCurrentOrganizationAndDefaultAppName(t *testing
 	}
 
 	want := request.CreateProjectParams{
-		AppName: "skills-onboarding-cli-dev",
-		Name:    "skills-onboarding-cli-dev",
-		OrgId:   "org-id",
+		AppName: testProjectName,
+		Name:    testProjectName,
+		OrgId:   testOrgId,
 	}
 	if client.createdWith == nil || *client.createdWith != want {
 		t.Fatalf("create project params = %#v, want %#v", client.createdWith, want)
@@ -60,12 +65,12 @@ func TestCreateProjectCommandUsesAppNameFlag(t *testing.T) {
 	t.Parallel()
 
 	client := &fakeProjectClient{
-		organization: &request.Organization{Id: "org-id"},
+		organization: &request.Organization{Id: testOrgId},
 	}
 	cmd := newCreateProjectCmd(func(_ string) projectClient {
 		return client
 	})
-	cmd.SetArgs([]string{"skills-onboarding-cli-dev", "--app-name", "Skills Onboarding CLI"})
+	cmd.SetArgs([]string{testProjectName, "--app-name", "Skills Onboarding CLI"})
 
 	err := cmd.Execute()
 	if err != nil {
