@@ -597,7 +597,7 @@ type IntegrationSubscribeObject struct {
 	DeleteEvent            *DeleteEvent            `json:"deleteEvent,omitempty"`
 	Destination            string                  `json:"destination"`
 
-	// InheritFieldsAndMapping If true, the integration will inherit the fields and mapping from the read object.
+	// InheritFieldsAndMapping If true, the integration will inherit the fields and mapping from the read object. Defaults to true.
 	//
 	// Example: true
 	InheritFieldsAndMapping bool         `json:"inheritFieldsAndMapping,omitempty"`
