@@ -6,10 +6,13 @@ import (
 	"strings"
 
 	"github.com/amp-labs/cli/openapi"
+	"github.com/gertd/go-pluralize"
 	"sigs.k8s.io/yaml"
 )
 
 const manifestVersion = "1.0.0"
+
+var pluralizer = pluralize.NewClient() //nolint:gochecknoglobals
 
 func ParseManifest(yamlData []byte) (*openapi.Manifest, error) {
 	manifest := &openapi.Manifest{}
@@ -249,28 +252,94 @@ func validateIntegration(integration openapi.Integration, path *pathTracker) err
 	return nil
 }
 
-// GetRemovedReadObjects returns a list of read objects that were removed from
-// the old revision but not in the new integration. The comparison is case-insensitive.
-func GetRemovedReadObjects(oldRevision *openapi.Integration, newIntegration *openapi.Integration) []string {
-	if oldRevision == nil || oldRevision.Read == nil || oldRevision.Read.Objects == nil {
+// RemovedFromRevision lists the read and subscribe objects of an integration's latest revision that a new
+// integration removes, and the objects it keeps without the destination the revision set.
+type RemovedFromRevision struct {
+	ReadObjects                        []string
+	SubscribeObjects                   []string
+	ReadObjectsWithoutDestination      []string
+	SubscribeObjectsWithoutDestination []string
+}
+
+// IsEmpty reports whether the new integration removes no objects and no destinations.
+func (r RemovedFromRevision) IsEmpty() bool {
+	return len(r.ReadObjects) == 0 && len(r.SubscribeObjects) == 0 &&
+		len(r.ReadObjectsWithoutDestination) == 0 && len(r.SubscribeObjectsWithoutDestination) == 0
+}
+
+// GetRemovedFromRevision compares the read and subscribe objects of oldRevision with those of newIntegration.
+// Object names match ignoring case and plurality, as the server matches them when it checks a deploy.
+func GetRemovedFromRevision(oldRevision *openapi.Integration, newIntegration *openapi.Integration) RemovedFromRevision {
+	var removed RemovedFromRevision
+
+	if oldRevision == nil || newIntegration == nil {
+		return removed
+	}
+
+	readNameAndDestination := func(object openapi.IntegrationObject) (string, string) {
+		return object.ObjectName, object.Destination
+	}
+
+	removed.ReadObjects, removed.ReadObjectsWithoutDestination = removedObjectsAndDestinations(
+		readObjects(oldRevision), readObjects(newIntegration), readNameAndDestination)
+
+	subscribeNameAndDestination := func(object openapi.IntegrationSubscribeObject) (string, string) {
+		return object.ObjectName, object.Destination
+	}
+
+	removed.SubscribeObjects, removed.SubscribeObjectsWithoutDestination = removedObjectsAndDestinations(
+		subscribeObjects(oldRevision), subscribeObjects(newIntegration), subscribeNameAndDestination)
+
+	return removed
+}
+
+// removedObjectsAndDestinations returns the objects in oldObjects that newObjects doesn't list, and the objects
+// newObjects lists without a destination when oldObjects sets one.
+func removedObjectsAndDestinations[T any](
+	oldObjects, newObjects []T, nameAndDestination func(T) (name, destination string),
+) (removedObjects, objectsWithoutDestination []string) {
+	newDestinations := make(map[string]string, len(newObjects))
+
+	// Index the new objects' destinations by normalized object name.
+	for _, object := range newObjects {
+		name, destination := nameAndDestination(object)
+		newDestinations[normalizeObjectName(name)] = destination
+	}
+
+	// Compare each old object with the new object of the same name.
+	for _, object := range oldObjects {
+		name, destination := nameAndDestination(object)
+
+		newDestination, kept := newDestinations[normalizeObjectName(name)]
+
+		switch {
+		case !kept:
+			removedObjects = append(removedObjects, name)
+		case destination != "" && newDestination == "":
+			objectsWithoutDestination = append(objectsWithoutDestination, name)
+		}
+	}
+
+	return removedObjects, objectsWithoutDestination
+}
+
+// normalizeObjectName returns the lowercase singular form of an object name.
+func normalizeObjectName(name string) string {
+	return strings.ToLower(pluralizer.Singular(name))
+}
+
+func readObjects(integration *openapi.Integration) []openapi.IntegrationObject {
+	if integration.Read == nil || integration.Read.Objects == nil {
 		return nil
 	}
 
-	newIntegrationObjects := make(map[string]bool)
+	return *integration.Read.Objects
+}
 
-	if newIntegration.Read != nil && newIntegration.Read.Objects != nil {
-		for _, obj := range *newIntegration.Read.Objects {
-			newIntegrationObjects[strings.ToLower(obj.ObjectName)] = true
-		}
+func subscribeObjects(integration *openapi.Integration) []openapi.IntegrationSubscribeObject {
+	if integration.Subscribe == nil || integration.Subscribe.Objects == nil {
+		return nil
 	}
 
-	var removedObjects []string
-
-	for _, oldObj := range *oldRevision.Read.Objects {
-		if !newIntegrationObjects[strings.ToLower(oldObj.ObjectName)] {
-			removedObjects = append(removedObjects, oldObj.ObjectName)
-		}
-	}
-
-	return removedObjects
+	return *integration.Subscribe.Objects
 }
