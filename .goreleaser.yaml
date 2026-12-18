@@ -32,6 +32,16 @@ universal_binaries:
       - cli
     name_template: amp
     replace: false
+    # Signs the binary with a Developer ID Application identity from the
+    # keychain, when MACOS_APPLICATION_IDENTITY is set. Apple only notarizes
+    # an installer whose binaries carry that signature.
+    hooks:
+      post:
+        - cmd: >-
+            sh -c 'if [ -n "$MACOS_APPLICATION_IDENTITY" ]; then
+            codesign --force --timestamp --options runtime
+            --sign "$MACOS_APPLICATION_IDENTITY" "{{ .Path }}"; fi'
+          output: true
 archives:
   # Only the per-architecture builds, so the archive names (and the Homebrew
   # formula that points at them) stay the same.
@@ -62,20 +72,11 @@ pkgs:
     identifier: com.withampersand.cli
     install_location: /usr/local/bin
 
-# Apple signing and notarization. Both steps are skipped unless their
+# Apple signing and notarization of the installer. It is skipped unless its
 # environment variables are set (see "Releasing" in the README). Without them
 # the installer is unsigned, and macOS refuses to open it for anyone who
 # downloaded it with a browser.
 notarize:
-  # Signs the amp binary inside the installer. Apple only notarizes an
-  # installer whose binaries carry a Developer ID Application signature.
-  macos:
-    - enabled: '{{ isEnvSet "MACOS_SIGN_P12" }}'
-      ids:
-        - amp-universal
-      sign:
-        certificate: '{{ envOrDefault "MACOS_SIGN_P12" "" }}'
-        password: '{{ envOrDefault "MACOS_SIGN_PASSWORD" "" }}'
   # Signs the installer itself with a Developer ID Installer identity from the
   # keychain, then sends it to Apple. Runs on macOS only.
   macos_native:

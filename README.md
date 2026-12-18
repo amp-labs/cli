@@ -109,16 +109,15 @@ Every release includes `amp_macOS.pkg`, which works on both Intel and Apple sili
 
 <https://github.com/amp-labs/cli/releases/latest/download/amp_macOS.pkg>
 
-macOS refuses to open an installer downloaded with a browser unless Apple has notarized it. Signing and notarization run only when these environment variables are set:
+macOS refuses to open an installer downloaded with a browser unless Apple has notarized it. Signing and notarization run only when these environment variables are set. Both certificates are read from your keychain:
 
 | Variable | What it holds |
 | --- | --- |
-| `MACOS_SIGN_P12` | The "Developer ID Application" certificate with its private key, as a path to a `.p12` file or the file's base64 text. Signs the `amp` binary. |
-| `MACOS_SIGN_PASSWORD` | The password of that `.p12` file. |
+| `MACOS_APPLICATION_IDENTITY` | The name of the "Developer ID Application" certificate in your keychain, such as `Developer ID Application: Example, Inc. (ABCDE12345)`. Signs the `amp` binary. |
 | `MACOS_INSTALLER_IDENTITY` | The name of the "Developer ID Installer" certificate in your keychain, such as `Developer ID Installer: Example, Inc. (ABCDE12345)`. Signs the installer. |
 | `MACOS_NOTARY_PROFILE` | The name of a keychain profile made with `xcrun notarytool store-credentials`. Sends the installer to Apple. |
 
-With none of them set, the release still succeeds, but `amp_macOS.pkg` is unsigned. Don't link to an unsigned installer from the docs or the dashboard.
+Set all three. With none of them set, the release still succeeds, but `amp_macOS.pkg` is unsigned. With the two certificate names set and no profile, it is signed but not notarized, and macOS still refuses it. Don't link to an unsigned installer from the docs or the dashboard.
 
 After a signed release, check the installer before pointing anyone at it:
 
