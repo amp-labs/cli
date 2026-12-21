@@ -24,8 +24,30 @@ builds:
       - -X github.com/amp-labs/cli/vars.ApiURL=https://api.withampersand.com
       - -X github.com/amp-labs/cli/vars.GCSBucket=ampersand-prod-deploy-uploads
       - -X github.com/amp-labs/cli/vars.GCSKey=AIzaSyDGWb5ncKSvkeNl5ZO_zVnP_5KdiKjo-i4
+# One binary that runs on both Intel and Apple silicon Macs. It only feeds the
+# macOS installer below; the per-architecture binaries still go in the archives.
+universal_binaries:
+  - id: amp-universal
+    ids:
+      - cli
+    name_template: amp
+    replace: false
+    # Signs the binary with a Developer ID Application identity from the
+    # keychain, when MACOS_APPLICATION_IDENTITY is set. Apple only notarizes
+    # an installer whose binaries carry that signature.
+    hooks:
+      post:
+        - cmd: >-
+            sh -c 'if [ -n "$MACOS_APPLICATION_IDENTITY" ]; then
+            codesign --force --timestamp --options runtime
+            --sign "$MACOS_APPLICATION_IDENTITY" "{{ .Path }}"; fi'
+          output: true
 archives:
-  - format: tar.gz
+  # Only the per-architecture builds, so the archive names (and the Homebrew
+  # formula that points at them) stay the same.
+  - ids:
+      - cli
+    format: tar.gz
     # this name template makes the OS and Arch compatible with the results of uname.
     name_template: >-
       {{ .ProjectName }}_
@@ -38,6 +60,35 @@ archives:
     format_overrides:
     - goos: windows
       format: zip
+# macOS installer (GoReleaser Pro). Double-clicking amp_macOS.pkg installs amp
+# into /usr/local/bin, which is on the default PATH. The file name has no
+# version, so this link always serves the newest release:
+# https://github.com/amp-labs/cli/releases/latest/download/amp_macOS.pkg
+pkgs:
+  - id: amp-pkg
+    ids:
+      - amp-universal
+    name: amp_macOS
+    identifier: com.withampersand.cli
+    install_location: /usr/local/bin
+
+# Apple signing and notarization of the installer. It is skipped unless its
+# environment variables are set (see "Releasing" in the README). Without them
+# the installer is unsigned, and macOS refuses to open it for anyone who
+# downloaded it with a browser.
+notarize:
+  # Signs the installer itself with a Developer ID Installer identity from the
+  # keychain, then sends it to Apple. Runs on macOS only.
+  macos_native:
+    - enabled: '{{ isEnvSet "MACOS_INSTALLER_IDENTITY" }}'
+      ids:
+        - amp-pkg
+      use: pkg
+      sign:
+        identity: '{{ envOrDefault "MACOS_INSTALLER_IDENTITY" "" }}'
+      notarize:
+        profile_name: '{{ envOrDefault "MACOS_NOTARY_PROFILE" "" }}'
+        wait: true
 checksum:
   name_template: 'checksums.txt'
 snapshot:
