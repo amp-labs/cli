@@ -50,9 +50,9 @@ var deployCmd = &cobra.Command{ //nolint:gochecknoglobals
 
 		client := request.NewAPIClient(projectId, &apiKey)
 
-		// Before deploying, check if any read objects were removed from the manifest. If so, prompt the user to decide
-		// whether to pause scheduled reads for those objects.
-		shouldPauseReads, err := confirmReadObjectRemoval(cmd.Context(), client, zipResult.Manifest)
+		// The server rejects a deploy that removes objects or destinations installations use unless it is
+		// destructive, so ask the user to confirm the removal before deploying.
+		destructive, err := confirmObjectRemoval(cmd.Context(), client, zipResult.Manifest)
 		if err != nil {
 			logger.FatalErr("Deployment cancelled", err)
 		}
@@ -84,7 +84,7 @@ var deployCmd = &cobra.Command{ //nolint:gochecknoglobals
 		integrations, err := client.BatchUpsertIntegrations(cmd.Context(),
 			request.BatchUpsertIntegrationsParams{
 				SourceZipURL: gcsURL,
-				Destructive:  shouldPauseReads,
+				Destructive:  destructive,
 			})
 		if err != nil {
 			logger.FatalErr(
@@ -115,39 +115,39 @@ type groupInfo struct {
 	ref  string
 }
 
-func confirmReadObjectRemoval(
+// confirmObjectRemoval lists the integrations whose new revision removes objects or destinations while they
+// have installations, and asks the user to confirm removing them from every installation. It returns true
+// when the deploy must be destructive.
+func confirmObjectRemoval(
 	ctx context.Context, client *request.APIClient, newManifest *openapi.Manifest,
 ) (bool, error) {
 	integrations, err := client.ListIntegrations(ctx)
 	if err != nil {
-		logger.Debugf("Unable to list integrations to check for removed read objects: %v", err)
+		logger.Debugf("Unable to list integrations to check for removed objects: %v", err)
 
 		return false, nil
 	}
 
-	// Collect all integrations with removed objects
 	var integrationsWithRemovedObjects []integrationRemovedObjectsInfo
 
+	// Collect the integrations that remove objects or destinations and have at least one installation.
 	for _, newInteg := range newManifest.Integrations {
 		info := getIntegrationRemovedObjectsInfo(ctx, client, integrations, newInteg)
 
-		// Only include if there are removed objects AND at least 1 installation
 		if info != nil && info.installationCount > 0 {
 			integrationsWithRemovedObjects = append(integrationsWithRemovedObjects, *info)
 		} else if info != nil && info.installationCount == 0 {
 			logger.Debugf(
-				"Skipping confirmation with user about removing read objects from integration '%s' because it has 0 installations",
+				"Skipping confirmation with user about removing objects from integration '%s' because it has 0 installations",
 				info.integrationName,
 			)
 		}
 	}
 
-	// If no integrations have removed objects, nothing to prompt
 	if len(integrationsWithRemovedObjects) == 0 {
 		return false, nil
 	}
 
-	// Prompt once globally for all integrations
 	choice, err := promptUserConfirmationGlobal(integrationsWithRemovedObjects)
 	if err != nil {
 		return false, err
@@ -157,12 +157,12 @@ func confirmReadObjectRemoval(
 		return false, errDeploymentCancelled
 	}
 
-	return choice == choicePause, nil
+	return true, nil
 }
 
 type integrationRemovedObjectsInfo struct {
 	integrationName   string
-	removedObjects    []string
+	removed           files.RemovedFromRevision
 	installationCount int
 	sampleGroups      []groupInfo
 }
@@ -174,14 +174,14 @@ func getIntegrationRemovedObjectsInfo(
 	newInteg openapi.Integration,
 ) *integrationRemovedObjectsInfo {
 	// If the integration doesn't exist or doesn't have a latest revision, then
-	// there's nothing to check for removed read objects.
+	// there's nothing to check for removed objects.
 	existingInteg := findIntegrationByName(existingIntegrations, newInteg.Name)
 	if existingInteg == nil || existingInteg.LatestRevision == nil {
 		return nil
 	}
 
-	removedObjects := files.GetRemovedReadObjects(&existingInteg.LatestRevision.Content, &newInteg)
-	if len(removedObjects) == 0 {
+	removed := files.GetRemovedFromRevision(&existingInteg.LatestRevision.Content, &newInteg)
+	if removed.IsEmpty() {
 		return nil
 	}
 
@@ -218,7 +218,7 @@ func getIntegrationRemovedObjectsInfo(
 
 	return &integrationRemovedObjectsInfo{
 		integrationName:   newInteg.Name,
-		removedObjects:    removedObjects,
+		removed:           removed,
 		installationCount: len(installations),
 		sampleGroups:      groups,
 	}
@@ -237,8 +237,7 @@ func findIntegrationByName(integrations []*request.Integration, name string) *re
 type userChoice int
 
 const (
-	choicePause userChoice = iota
-	choiceKeep
+	choiceRemove userChoice = iota
 	choiceCancel
 )
 
@@ -246,38 +245,15 @@ func promptUserConfirmationGlobal(integrations []integrationRemovedObjectsInfo) 
 	logger.Info("")
 	logger.Info(formatGlobalPromptMessage(integrations))
 
-	pluralizer := pluralize.NewClient()
-	integrationWord := pluralizer.Pluralize("integration", len(integrations), false)
-
-	const (
-		cancelChoiceIndex = 2
-	)
-
-	var items []string
-	if len(integrations) == 1 {
-		items = []string{
-			"Continue reading these objects across all installations & continue deployment",
-			"Stop reading these objects across all installations & continue deployment",
-			"Cancel current deployment",
-		}
-	} else {
-		items = []string{
-			fmt.Sprintf(
-				"Continue reading these objects across all installations of these %d %s & continue deployment",
-				len(integrations), integrationWord,
-			),
-			fmt.Sprintf(
-				"Stop reading these objects across all installations of these %d %s & continue deployment",
-				len(integrations), integrationWord,
-			),
-			"Cancel current deployment",
-		}
-	}
+	const cancelChoiceIndex = 1
 
 	selectPrompt := promptui.Select{
-		Label:     "Select",
-		Items:     items,
-		CursorPos: 0, // Default to "Continue reading"
+		Label: "Select",
+		Items: []string{
+			"Remove these from all installations & continue deployment",
+			"Cancel current deployment",
+		},
+		CursorPos: cancelChoiceIndex, // Default to canceling
 		Stdin:     os.Stdin,
 		Stdout:    os.Stdout,
 	}
@@ -287,14 +263,12 @@ func promptUserConfirmationGlobal(integrations []integrationRemovedObjectsInfo) 
 		return choiceCancel, err
 	}
 
-	// If they selected cancel, no need to confirm
 	if index == cancelChoiceIndex {
 		logger.Info("")
 
 		return choiceCancel, nil
 	}
 
-	// Print their choice and ask for confirmation
 	logger.Infof("\nYou selected: %s", selectedItem)
 
 	confirmPrompt := promptui.Prompt{
@@ -314,75 +288,72 @@ func promptUserConfirmationGlobal(integrations []integrationRemovedObjectsInfo) 
 
 	logger.Info("")
 
-	// Map the selection to our choices
-	switch index {
-	case 0:
-		return choiceKeep, nil
-	case 1:
-		return choicePause, nil
-	default:
-		return choiceCancel, nil
-	}
+	return choiceRemove, nil
 }
 
+// formatGlobalPromptMessage lists, for each integration, what the deployment removes and the installations it
+// affects, then what removing them does to installations.
 func formatGlobalPromptMessage(integrations []integrationRemovedObjectsInfo) string {
 	pluralizer := pluralize.NewClient()
 
-	var message string
+	var message strings.Builder
 
-	if len(integrations) == 1 {
-		// Single integration
-		info := integrations[0]
-		objectList := strings.Join(info.removedObjects, ", ")
+	message.WriteString("⚠️  This deployment removes objects or destinations that installations use.\n")
 
-		objectWord := pluralizer.Pluralize("object", len(info.removedObjects), false)
+	// List the removed objects and destinations of each integration.
+	for _, info := range integrations {
 		installationWord := pluralizer.Pluralize("installation", info.installationCount, false)
 
-		message = fmt.Sprintf(
-			"⚠️  You are removing the following read action %s from integration '%s': %s.\n\n"+
-				"   This integration has %d %s.",
-			objectWord, info.integrationName, objectList, info.installationCount, installationWord,
-		)
+		fmt.Fprintf(&message, "\n   Integration '%s' (%d %s):",
+			info.integrationName, info.installationCount, installationWord)
+
+		writeRemovedList(&message, "Read objects removed", info.removed.ReadObjects)
+		writeRemovedList(&message, "Subscribe objects removed", info.removed.SubscribeObjects)
+		writeRemovedList(&message, "Read objects without their destination", info.removed.ReadObjectsWithoutDestination)
+		writeRemovedList(&message, "Subscribe objects without their destination",
+			info.removed.SubscribeObjectsWithoutDestination)
 
 		if len(info.sampleGroups) > 0 {
-			message += formatAffectedInstallations(info.sampleGroups, info.installationCount)
+			message.WriteString("\n     Installations:")
+			message.WriteString(formatAffectedInstallations(info.sampleGroups, info.installationCount))
 		}
 
-		message += "\n\n❓ Do you want to stop reading these objects across all installations?"
-	} else {
-		// Multiple integrations
-		integrationWord := pluralizer.Pluralize("integration", len(integrations), false)
-		message = fmt.Sprintf("⚠️  You are removing read action objects from %d %s:\n\n", len(integrations), integrationWord)
-
-		var lines strings.Builder
-
-		for _, info := range integrations {
-			objectList := strings.Join(info.removedObjects, ", ")
-			installationWord := pluralizer.Pluralize("installation", info.installationCount, false)
-			fmt.Fprintf(&lines, "   • %s: %s (%d %s)\n",
-				info.integrationName, objectList, info.installationCount, installationWord)
-		}
-
-		message += lines.String()
-
-		message += fmt.Sprintf(
-			"\n\n❓ Do you want to stop reading these objects across all installations of these %d %s?\n\n"+
-				"   Note: To stop reads for some integrations & not all, deploy changes to one integration at a time.",
-			len(integrations), integrationWord,
-		)
+		message.WriteString("\n")
 	}
 
-	return message
+	message.WriteString("\n   Continuing deploys with destructive=true, which changes every installation:\n" +
+		"     - Read objects removed: scheduled reads of these objects stop.\n" +
+		"     - Subscribe objects removed: these objects are removed from installation configs and unsubscribed.\n" +
+		"     - Objects without their destination: installations that don't set their own destination for these\n" +
+		"       objects have no destination to deliver them to.\n")
+
+	if len(integrations) > 1 {
+		message.WriteString("\n   Note: To remove objects from some integrations & not all, " +
+			"deploy changes to one integration at a time.\n")
+	}
+
+	message.WriteString("\n❓ Do you want to remove these from all installations?")
+
+	return message.String()
+}
+
+// writeRemovedList writes one line naming the objects under label, or nothing when there are none.
+func writeRemovedList(message *strings.Builder, label string, objects []string) {
+	if len(objects) == 0 {
+		return
+	}
+
+	fmt.Fprintf(message, "\n     - %s: %s", label, strings.Join(objects, ", "))
 }
 
 func formatAffectedInstallations(groups []groupInfo, totalCount int) string {
 	var result strings.Builder
 	for _, g := range groups {
-		fmt.Fprintf(&result, "\n    - %s (%s)", g.name, g.ref)
+		fmt.Fprintf(&result, "\n       - %s (%s)", g.name, g.ref)
 	}
 
 	if totalCount > len(groups) {
-		fmt.Fprintf(&result, "\n    - and %d more", totalCount-len(groups))
+		fmt.Fprintf(&result, "\n       - and %d more", totalCount-len(groups))
 	}
 
 	return result.String()
