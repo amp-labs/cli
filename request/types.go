@@ -55,6 +55,21 @@ type ProviderApp struct {
 	ProjectId    string    `json:"projectId"`
 }
 
+type CreateProviderAppParams struct {
+	Provider     string               `json:"provider"`
+	ClientId     string               `json:"clientId"`
+	ClientSecret string               `json:"clientSecret"`
+	Scopes       []string             `json:"scopes,omitempty"`
+	ExternalRef  string               `json:"externalRef,omitempty"`
+	Metadata     *ProviderAppMetadata `json:"metadata,omitempty"`
+}
+
+// ProviderAppMetadata holds a provider app's optional extra settings, sent to the API as given.
+type ProviderAppMetadata struct {
+	AuthQueryParams map[string][]string `json:"authQueryParams,omitempty"`
+	ProviderParams  map[string]string   `json:"providerParams,omitempty"`
+}
+
 type Config struct {
 	Id             string    `json:"id"`
 	RevisionId     string    `json:"revisionId"`
