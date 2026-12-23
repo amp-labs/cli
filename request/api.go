@@ -320,6 +320,25 @@ func (c *APIClient) CreateDestination(ctx context.Context, dest *Destination) (*
 	return &out, nil
 }
 
+// CreateApiKey creates an API key for the client's project. The returned key holds the secret.
+func (c *APIClient) CreateApiKey(ctx context.Context, params *CreateApiKeyParams) (*ApiKey, error) {
+	createURL := fmt.Sprintf("%s/projects/%s/api-keys", c.Root, c.ProjectId)
+
+	auth, err := c.getAuthHeader(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var out ApiKey
+
+	_, err = c.Client.Post(ctx, createURL, params, &out, auth) //nolint:bodyclose
+	if err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}
+
 func (c *APIClient) GetDestination(ctx context.Context, id string) (*Destination, error) {
 	getURL := fmt.Sprintf("%s/projects/%s/destinations/%s", c.Root, c.ProjectId, id)
 
