@@ -168,7 +168,7 @@ func handleWebhook(writer http.ResponseWriter, req *http.Request) {
 	// Read the request body
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
-		logger.FatalErr("error reading request body", err)
+		logger.Warnf("error reading request body: %v", err)
 		http.Error(writer, "Bad request", http.StatusBadRequest)
 
 		return
@@ -176,17 +176,18 @@ func handleWebhook(writer http.ResponseWriter, req *http.Request) {
 
 	req.Body.Close()
 
-	// Log the webhook payload
-
+	// Log the webhook payload. A body that is not JSON must not take the listener down,
+	// so print it as is and keep forwarding.
 	err = webhook.PrettyPrintJSON(body)
 	if err != nil {
-		logger.FatalErr("error pretty printing JSON", err)
+		logger.Warnf("error pretty printing JSON: %v", err)
+		logger.Info(string(body))
 	}
 
 	// Forward the request to the application
 	forwardReq, err := http.NewRequestWithContext(req.Context(), http.MethodPost, forwardURL, bytes.NewReader(body))
 	if err != nil {
-		logger.FatalErr("error creating forward request", err)
+		logger.Warnf("error creating forward request: %v", err)
 		http.Error(writer, "Internal server error", http.StatusInternalServerError)
 
 		return
@@ -210,7 +211,7 @@ func handleWebhook(writer http.ResponseWriter, req *http.Request) {
 
 	resp, err := client.Do(forwardReq)
 	if err != nil {
-		logger.FatalErr("error forwarding request to "+forwardURL, err)
+		logger.Warnf("error forwarding request to %s: %v", forwardURL, err)
 		// Still return 200 to the original sender
 		writer.WriteHeader(http.StatusOK)
 
@@ -230,6 +231,6 @@ func handleWebhook(writer http.ResponseWriter, req *http.Request) {
 
 	_, err = io.Copy(writer, resp.Body)
 	if err != nil {
-		logger.FatalErr("error copying response", err)
+		logger.Warnf("error copying response: %v", err)
 	}
 }
